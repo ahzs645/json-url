@@ -507,7 +507,9 @@ describe('homogeneous codecs', () => {
 		const engine = createClient.createEngine({
 			codecs: ['gz', 'hgz']
 		});
-		const sample = Array.from({ length: 100 }, (_, index) => ({
+		// Gzip already folds repeated keys, so packing needs a few hundred rows to win: at 100 rows of
+		// this shape both tokens are equally long, and the engine keeps the codec listed first.
+		const sample = Array.from({ length: 500 }, (_, index) => ({
 			id: index,
 			name: `item-${index}`,
 			active: index % 2 === 0,
