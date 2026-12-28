@@ -503,6 +503,68 @@ describe('homogeneous codecs', () => {
 		});
 	}
 
+	// Written by the published 4.2.0, before packed arrays carried a marker.
+	const TOKENS_OF_4_2_0 = {
+		hgz: {
+			rows:
+				'H4sIAAAAAAAAAxXMKw6EMABF0b1c_UzLN6xgJJ4gmqETmgBieI6wd4I76nzGMFyc3zXviWGCWSzJr6N6UZZ8uPxK_iNcvGUUhAOKwhFVwhWqhWvUCDeoFW5RJ9zxPu6Z7wfeiwuDbQAAAA',
+			nest:
+				'H4sIAAAAAAAAA23LOwrDMAAE0btMvY3lLzpByvRChYkVInBSxNsZ3z0YtymH4d3uTdzZHq_ynomJtW4mi2X2TNyvjikF9aIu5eP6rOWLcPVaUCPcoCAcUCvcok644yTuyUrhHP_0IDygUXhEk_BEzsfxAyDm2-2XAAAA',
+			mix:
+				'H4sIAAAAAAAAA0WNSw6CQBQE71LrTmQG8TMncOl-MgsEjOSpGHGhIdzdQPxsK9XVu70LA311ai4lIXJsm3PdL7rbo-2uPfoAkqjLR0kYviREr1y0NeKvlyh6OS-seSH6qrs3CMtQJswhJ8yjScmZErZES2EFKoSt0ErYGq2FbdBG2BZtp3mG3NyZQi6JA4rDfBZ4_g6DG5OoUMzl5FMaxze5V-BU6gAAAA',
+			pairs:
+				'H4sIAAAAAAAAAz2Myw6CMBRE_2XWk9gLlEe_wKX7pgsCNZKrYiwbQ_h3U4LObk7mzPkibkUabvHRw3lcp3gf02l-LdP8TOABEIixX3q49UecF5bEf-kLSkFo_IBIw_yOINSAhlABhdACzJMS2dQKrAi1oCW0BmtCG7AhtAVbQjuwy7oBZf_JRxLoDaUxR_ZqQ9i2Lzl1jmDOAAAA'
+		},
+		hbr: {
+			rows:
+				'G2wAaI3TZbbQeq0RKh024MjjZB1o3NxGqV--sv2YqqwUsYkwBqcFNphO-qDTONu58ICSMjxNY08fohfWBoZYCrXv4e0DQR5QxBWooRqm4wZhkhZlVzMf',
+			nest:
+				'G5YAIBwH7r4T4h2nQ4SL5pCkNumgkJpFp6sv2OCIfGDXT55YGtTq9HYmxhTCgLMKNKcH-xpgypDpi8Zjclo95YcW3TAQwf65XZP4v3tA8YdAMDA4OaEgO5nA4ZSKVjM5pfYD',
+			mix:
+				'G-kAKCwO7DbWb5RzryBkgPlpUiFBETMOiCvaPchQBocyqMwjfLPoiHQlKjeVX2HIpVCUfgtGMNHJCdDx-m9fgAFAnmEguY0tn9ulIa1qpu38UlmJY4ToOJm08aq6wb2w1lBdDt-Pj-9DoyEEnY7BwGRisXBy4uLCzY2HB2mTQTLZU2o3ne_OpTNqCPMv',
+			pairs:
+				'G80AABwJ5fbErLggwyflGhSSro1SX15gIH6pekRL8kyRlzyI3OkdqP32HKZBi5K2lgQ55Ty8UudMNKOjtR-qH_bBi6UTFc2uiFSzHyKwxCD0P0454Y4o9kIw0FakcJ0waDbSpNsZDqaT5dpkoIzqVfEYNWykNbPqfw'
+		}
+	};
+
+	for (const algorithm of ['hgz', 'hbr'] as const) {
+		const tokens = TOKENS_OF_4_2_0[algorithm];
+		const rows = Array.from({ length: 8 }, (_, i) => ({ identifier: i + 1, title: `t${i + 1}` }));
+
+		it(`reads rows that 4.2.0 packed with ${algorithm}`, async () => {
+			expect(await createClient(algorithm).decompress(tokens.rows)).toEqual(rows);
+		});
+
+		it(`reads tokens 4.2.0 wrote with ${algorithm} but could not read itself`, async () => {
+			const codec = createClient(algorithm);
+			expect(await codec.decompress(tokens.nest)).toEqual({
+				list: [rows.slice(0, 5), rows.slice(5)]
+			});
+			// The last list of numbers was never packed, though it sits at the path of lists that were.
+			expect(await codec.decompress(tokens.mix)).toEqual({
+				fields: [
+					{ id: 'a', options: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, score: i })) },
+					{ id: 'b', options: [{ key: 'x', score: 1 }] },
+					{ id: 'c', options: [3, 1, 2] }
+				]
+			});
+		});
+
+		it(`tells a pair of numbers from empty rows in tokens of 4.2.0 with ${algorithm}`, async () => {
+			const decoded = await createClient(algorithm).decompress(tokens.pairs);
+			expect((decoded as { fields: Array<{ options: unknown }> }).fields.slice(1)).toEqual([
+				{ options: [0, 1700000000] },
+				{ options: [{}, {}, {}, {}, {}] }
+			]);
+		});
+
+		it(`round-trips lists of rows inside a list with ${algorithm}`, async () => {
+			const codec = createClient(algorithm);
+			const sample = { list: [rows, [rows, 'text'], [1, 2]], other: [[rows]] };
+			expect(await codec.decompress(await codec.compress(sample))).toEqual(sample);
+		});
+	}
+
 	it('lets the engine prefer hgz over gz when packing helps', async () => {
 		const engine = createClient.createEngine({
 			codecs: ['gz', 'hgz']
