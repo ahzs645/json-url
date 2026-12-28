@@ -23,6 +23,7 @@ import type {
 	UrlShareOptions
 } from './types.js';
 import type { CodecAlgorithmLoader } from './codecs/index.js';
+import { isRecord } from './is-record.js';
 
 interface NormalizedTransform {
 	id: string;
@@ -50,10 +51,6 @@ function truncateTo4Decimals(value: number): number {
 	return Math.floor(value * 10000) / 10000;
 }
 
-function isObject(value: JsonUrlValue): value is Record<string, unknown> {
-	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
 function normalizeCodecId(id: string, label = 'codec'): string {
 	if (typeof id !== 'string' || !id.trim()) {
 		throw new Error(`Expected ${label} to have a non-empty string id`);
@@ -74,7 +71,7 @@ function normalizeTransforms(transforms: ShareTransform[] = []): NormalizedTrans
 	}
 
 	return transforms.map((transform, index) => {
-		if (!isObject(transform)) {
+		if (!isRecord(transform)) {
 			throw new Error(`Transform at index ${index} must be an object`);
 		}
 
@@ -267,7 +264,7 @@ function normalizeCodecSpec(codec: string | ShareCodecDefinition, index: number)
 		return { id: client.id, client };
 	}
 
-	if (!isObject(codec)) {
+	if (!isRecord(codec)) {
 		throw new Error(`Codec at index ${index} must be a string or codec object`);
 	}
 

@@ -3,10 +3,7 @@ import type {
 	ResolverReferenceTransformOptions,
 	ShareTransform
 } from './types.js';
-
-function isRecord(value: JsonUrlValue): value is Record<string, unknown> {
-	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+import { isRecord } from './is-record.js';
 
 /**
  * Resolver-based reference transform. Unlike {@link createReferenceTransform},
