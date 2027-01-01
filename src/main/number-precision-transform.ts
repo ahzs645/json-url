@@ -1,8 +1,5 @@
 import type { JsonUrlValue, NumberPrecisionTransformOptions, ShareTransform } from './types.js';
-
-function isRecord(value: JsonUrlValue): value is Record<string, unknown> {
-	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+import { isRecord } from './is-record.js';
 
 function roundNumbers(value: JsonUrlValue, decimals: number): JsonUrlValue {
 	if (typeof value === 'number') {

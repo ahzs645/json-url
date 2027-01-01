@@ -12,6 +12,8 @@ const PACKED_PREFIX = 'HP1:';
 // real JSON form data.
 const PACK_SENTINEL = "\u0000hp";
 
+const MOST_EMPTY_ROWS = 10_000;
+
 interface PackedEnvelope {
 	schema: string[];
 	data: unknown;
@@ -103,52 +105,96 @@ function packHomogeneousArray(value: Array<Record<string, unknown>>): unknown[] 
 	return packed;
 }
 
-function isPackedHomogeneousArray(value: unknown): value is unknown[] {
-	return Array.isArray(value) && value.length >= 3 && value[0] === PACK_SENTINEL;
-}
-
-function unpackHomogeneousArray(value: unknown): unknown {
-	// Only unpack arrays we actually packed. A sibling array sharing the same schema
-	// path that was left unpacked (packing did not shrink it) is returned untouched.
-	if (!isPackedHomogeneousArray(value)) {
-		return value;
-	}
-
-	const keyCount = value[1];
-	const rowCount = value[2];
-	if (
-		typeof keyCount !== 'number' ||
-		typeof rowCount !== 'number' ||
-		!Number.isInteger(keyCount) ||
-		!Number.isInteger(rowCount) ||
-		keyCount < 0 ||
-		rowCount < 0
-	) {
-		throw new Error('Invalid packed homogeneous array header');
-	}
-
-	const expectedLength = 3 + keyCount + rowCount * keyCount;
-	if (value.length !== expectedLength) {
-		throw new Error('Packed homogeneous array length mismatch');
-	}
-
-	const keys = value.slice(3, 3 + keyCount);
+function readPackedRows(
+	keyCount: number,
+	rowCount: number,
+	cells: unknown[]
+): Array<Record<string, unknown>> {
+	const keys = cells.slice(0, keyCount);
 	if (!keys.every((key) => typeof key === 'string')) {
 		throw new Error('Packed homogeneous array keys must be strings');
 	}
 
 	const rows = new Array<Record<string, unknown>>(rowCount);
-	let offset = 3 + keyCount;
+	let offset = keyCount;
 	for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
 		const row: Record<string, unknown> = {};
 		for (const key of keys as string[]) {
-			row[key] = value[offset];
+			row[key] = cells[offset];
 			offset += 1;
 		}
 		rows[rowIndex] = row;
 	}
 
 	return rows;
+}
+
+function isCount(value: unknown): value is number {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/** The rows of an array that starts with the sentinel, or null for one that was left unpacked. */
+function unpackMarkedArray(value: unknown[]): Array<Record<string, unknown>> | null {
+	if (value.length < 3 || value[0] !== PACK_SENTINEL) {
+		return null;
+	}
+
+	const [, keyCount, rowCount] = value;
+	if (!isCount(keyCount) || !isCount(rowCount)) {
+		throw new Error('Invalid packed homogeneous array header');
+	}
+
+	if (value.length !== 3 + keyCount + rowCount * keyCount) {
+		throw new Error('Packed homogeneous array length mismatch');
+	}
+
+	return readPackedRows(keyCount, rowCount, value.slice(3));
+}
+
+/**
+ * The same for the layout up to 4.2.0, `[keyCount, rowCount, ...keys, ...values]`, which nothing marks. An
+ * array counts as packed only when its header, length and keys agree and packing it made it shorter, as the
+ * writer required; anything else is a sibling that was left unpacked.
+ *
+ * `[0, 3]` can be three empty rows or two numbers, and nothing tells them apart. It is read as rows, as 4.2.0
+ * read it, unless there would be more than anyone shares: `[0, 1700000000]` must not fill the memory.
+ */
+function unpackUnmarkedArray(value: unknown[]): Array<Record<string, unknown>> | null {
+	const [keyCount, rowCount] = value;
+	if (!isCount(keyCount) || !isCount(rowCount) || rowCount === 0) {
+		return null;
+	}
+
+	if (keyCount === 0 && rowCount > MOST_EMPTY_ROWS) {
+		return null;
+	}
+
+	const keys = value.slice(2, 2 + keyCount);
+	if (
+		value.length !== 2 + keyCount + rowCount * keyCount ||
+		!keys.every((key) => typeof key === 'string') ||
+		new Set(keys).size !== keyCount
+	) {
+		return null;
+	}
+
+	const rows = readPackedRows(keyCount, rowCount, value.slice(2));
+	return JSON.stringify(value).length < JSON.stringify(rows).length ? rows : null;
+}
+
+/** Unpacks an array found at a schema path, or those in it when it is itself a list of arrays. */
+function unpackHomogeneousArray(
+	value: unknown,
+	unpack: (value: unknown[]) => Array<Record<string, unknown>> | null
+): unknown {
+	if (!Array.isArray(value)) {
+		return value;
+	}
+
+	return (
+		unpack(value) ??
+		value.map((item) => (Array.isArray(item) ? unpackHomogeneousArray(item, unpack) : item))
+	);
 }
 
 function preparePackedValue(
@@ -231,12 +277,15 @@ function applyPathVisitor(
 	return value;
 }
 
-function unpackWithSchema(value: unknown, schema: string[]): unknown {
+function unpackWithSchema(value: unknown, schema: string[], marked: boolean): unknown {
+	const unpack = marked ? unpackMarkedArray : unpackUnmarkedArray;
 	const orderedSchema = sortByPathDepthAscending(schema);
 	let unpacked = value;
 	for (const path of orderedSchema) {
 		const segments = decodePath(path);
-		unpacked = applyPathVisitor(unpacked, segments, 0, unpackHomogeneousArray);
+		unpacked = applyPathVisitor(unpacked, segments, 0, (found) =>
+			unpackHomogeneousArray(found, unpack)
+		);
 	}
 	return unpacked;
 }
@@ -273,7 +322,9 @@ function decodePackedPayload(text: string): string {
 		throw new Error('Invalid homogeneous codec schema');
 	}
 
-	const unpacked = unpackWithSchema(envelope.data, envelope.schema);
+	// Every packed payload since the sentinel holds at least one, so a payload without any is older.
+	const marked = text.includes(JSON.stringify(PACK_SENTINEL));
+	const unpacked = unpackWithSchema(envelope.data, envelope.schema, marked);
 
 	return JSON.stringify(unpacked);
 }

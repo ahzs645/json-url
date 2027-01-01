@@ -1,8 +1,5 @@
 import type { JsonUrlValue, KeyMapTransformOptions, ShareTransform } from './types.js';
-
-function isRecord(value: JsonUrlValue): value is Record<string, unknown> {
-	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+import { isRecord } from './is-record.js';
 
 function renameKeys(
 	value: JsonUrlValue,

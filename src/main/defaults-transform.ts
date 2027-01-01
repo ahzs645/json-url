@@ -4,10 +4,7 @@ import type {
 	JsonUrlValue,
 	ShareTransform
 } from './types.js';
-
-function isRecord(value: JsonUrlValue): value is Record<string, unknown> {
-	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
+import { isRecord } from './is-record.js';
 
 function structuralEquals(a: JsonUrlValue, b: JsonUrlValue): boolean {
 	if (Object.is(a, b)) return true;

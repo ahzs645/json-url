@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   array header" when sibling arrays share a schema path but only some were packed.
   Packed arrays now carry a self-identifying sentinel so decode unpacks only the arrays
   that were actually packed and leaves raw siblings untouched.
+- `hgz`/`hbr` tokens written by 4.2.0, before that sentinel, decode to the original rows
+  again instead of a flat packed array, including those 4.2.0 itself could not read
+- `hgz`/`hbr` unpack rows in a list inside another list (`{ list: [rows, rows] }`), which
+  came back packed
 
 ## [4.1.0] - 2024-12-01
 
